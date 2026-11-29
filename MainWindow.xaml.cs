@@ -72,7 +72,7 @@ public partial class MainWindow : Window
             .GroupBy(device => device.Connection)
             .OrderBy(group => group.Key == "蓝牙" ? 0 : 1)
             .Select(group => new DeviceGroup(
-                group.Key == "2.4G 接收器" ? "2.4 GHz 接收器" : group.Key,
+                BatteryRingVisual.ConnectionLabel(group.Key),
                 (Geometry)FindResource(group.Key == "蓝牙" ? "GlyphBluetooth" : "GlyphReceiver"),
                 group.Select(ToRow).OrderBy(row => row.Value ?? 101).ThenBy(row => row.Name).ToArray()))
             .ToArray();
@@ -249,14 +249,15 @@ public partial class MainWindow : Window
 
         int? value = device.Percent is >= 0 and <= 100 ? device.Percent : null;
         string readingNote = device.ReadingNote;
+        string batteryLabel = BatteryRingVisual.ReadingLabel(device);
         string detail = readingNote.Length > 0 ? $"{kindLabel} · {readingNote}" : value switch
         {
-            null => $"{kindLabel} · 未上报电量",
+            null => $"{kindLabel} · {batteryLabel}",
             <= BatteryRingVisual.LowThreshold => $"{kindLabel} · 低电量",
             _ => kindLabel
         };
         var (ringArc, ringTone, ringTrack) = BatteryRingVisual.Create(value);
-        return new DeviceRow(device.Name, device.Kind, detail, value, BatteryRingVisual.ReadingLabel(device), device.LastKnownAt.HasValue,
+        return new DeviceRow(device.Name, device.Kind, detail, value, batteryLabel, device.LastKnownAt.HasValue,
             ringArc, ringTone, ringTrack);
     }
 

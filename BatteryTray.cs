@@ -122,9 +122,9 @@ internal sealed class BatteryTray : IDisposable
         for (int i = 0; i < ordered.Length; i++)
         {
             var device = ordered[i];
-            string connection = device.Connection == "2.4G 接收器" ? "2.4G" : device.Connection;
+            string connection = device.Connection == "2.4G 接收器" ? "2.4G" : BatteryRingVisual.ConnectionLabel(device.Connection);
             string name = ShortDeviceName(device.Name);
-            string suffix = ValidPercent(device) is int percent ? $"{percent}%" : "未上报电量";
+            string suffix = ValidPercent(device) is int percent ? $"{percent}%" : BatteryRingVisual.ReadingLabel(device);
             string note = device.ReadingNote;
             if (note.Length > 0)
                 suffix += $" · {note}";

@@ -173,6 +173,42 @@ try {
     $type.GetMethod('SetDevices', $members).Invoke($widget, (, $emptyRows))
     Assert-RefreshOnOpen 'No devices' 0
 
+    function New-Reading($Id, $Name, $Kind, $Connection, $Percent, $LastKnownAt = $null) {
+        [Activator]::CreateInstance($deviceType, [object[]]@($Id, $Name, $Kind, $Connection, $Percent, $null, $LastKnownAt))
+    }
+
+    $modes = [Array]::CreateInstance($deviceType, 5)
+    $modes[0] = New-Reading 'k-usb' '双模键盘' 'keyboard' '2.4G 接收器' $null
+    $modes[1] = New-Reading 'k-bt' '双模键盘' 'keyboard' '蓝牙' 80
+    $modes[2] = New-Reading 'm-usb' '双模鼠标' 'mouse' '2.4G 接收器' 57
+    $modes[3] = New-Reading 'm-bt' '双模鼠标' 'mouse' '蓝牙' $null
+    $modes[4] = New-Reading 'controller' 'Flydigi VADER3' 'controller' 'USB 手柄接口' $null
+    $type.GetMethod('SetDevices', $members).Invoke($widget, (, $modes))
+    $compactRows = $widget.FindName('CompactItems').ItemsSource
+    $allRows = $widget.FindName('DeviceItems').ItemsSource
+    if ($compactRows.Count -ne 2 -or $compactRows[0].Kind -ne 'keyboard' -or $compactRows[0].Battery -ne '80%' -or
+        $compactRows[1].Kind -ne 'mouse' -or $compactRows[1].Battery -ne '57%') {
+        throw 'Compact view should reserve slots for the keyboard and mouse and prefer their current readings.'
+    }
+    if ($allRows.Count -ne 5 -or $allRows[0].ReadingNote -ne '接收器未上报电量' -or
+        $allRows[4].Connection -ne '接收器 / USB' -or $allRows[4].BatteryLabel -ne '接口未上报电量') {
+        throw 'Expanded view lost a connection or presented an unknown controller battery or transport incorrectly.'
+    }
+    $modes[2] = New-Reading 'm-usb' '双模鼠标' 'mouse' '2.4G 接收器' 57 ([DateTimeOffset]::Now)
+    $type.GetMethod('SetDevices', $members).Invoke($widget, (, $modes))
+    if ($widget.FindName('CompactItems').ItemsSource[1].Connection -ne '蓝牙') {
+        throw 'A cached receiver reading displaced the connected Bluetooth mouse.'
+    }
+    # After switching back, the next scan has a matching receiver report and no Bluetooth endpoint.
+    $nextScan = [Array]::CreateInstance($deviceType, 2)
+    $nextScan[0] = $modes[1]
+    $nextScan[1] = New-Reading 'm-usb' '双模鼠标' 'mouse' '2.4G 接收器' 56
+    $type.GetMethod('SetDevices', $members).Invoke($widget, (, $nextScan))
+    $mouseRow = $widget.FindName('CompactItems').ItemsSource[1]
+    if ($mouseRow.Battery -ne '56%' -or $mouseRow.Connection -ne '2.4 GHz 接收器') {
+        throw 'Switching back did not replace the Bluetooth mouse with its current receiver reading.'
+    }
+
     Send-WidgetMessage 0x0112 0xF060       # WM_SYSCOMMAND / SC_CLOSE
     if ($state.HideRequests -ne 1 -or $widget.IsVisible) {
         throw 'Explicit system close did not produce exactly one user hide.'

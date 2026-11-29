@@ -47,9 +47,16 @@ public partial class FloatingWindow : Window
         needsRefreshOnOpen = devices.Any(device => !device.IsCurrent);
         DeviceCount.Text = $"{rows.Length} 台";
         DeviceItems.ItemsSource = rows;
-        CompactItems.ItemsSource = rows
-            .OrderBy(row => row.Kind switch { "keyboard" => 0, "mouse" => 1, _ => 2 })
+        var ranked = devices.OrderByDescending(device => device.IsCurrent)
+            .ThenByDescending(device => device.Connection == "蓝牙" && device.LastKnownAt is null)
+            .ThenByDescending(device => device.LastKnownAt.HasValue)
+            .ToArray();
+        var firstOfEachKind = ranked.DistinctBy(device => device.Kind)
+            .OrderBy(device => device.Kind switch { "keyboard" => 0, "mouse" => 1, _ => 2 });
+        CompactItems.ItemsSource = firstOfEachKind.Concat(ranked)
+            .DistinctBy(device => device.Id, StringComparer.OrdinalIgnoreCase)
             .Take(2)
+            .Select(device => ToRow(device, false))
             .ToArray();
         DeviceScroll.Visibility = devices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Status.Visibility = devices.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -394,12 +401,12 @@ public partial class FloatingWindow : Window
     private static DeviceRow ToRow(BatteryDevice device, bool hasDivider)
     {
         int? value = device.Percent is >= 0 and <= 100 ? device.Percent : null;
-        string readingNote = device.ReadingNote;
         bool isHistorical = device.LastKnownAt.HasValue;
         string battery = value is int percent ? $"{percent}%" : "—";
         string batteryLabel = BatteryRingVisual.ReadingLabel(device);
+        string readingNote = value.HasValue ? device.ReadingNote : batteryLabel;
 
-        string connection = device.Connection == "2.4G 接收器" ? "2.4 GHz 接收器" : device.Connection;
+        string connection = BatteryRingVisual.ConnectionLabel(device.Connection);
         var (ringArc, ringTone, ringTrack) = BatteryRingVisual.Create(value);
         return new DeviceRow(device.Name, device.Kind, connection, hasDivider, battery,
             isHistorical ? "#B6B6B6" : value.HasValue ? "#FFFFFF" : "#969696",

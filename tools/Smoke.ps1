@@ -23,7 +23,8 @@ try {
             $null -eq $device.PSObject.Properties['IsCharging'] -or
             ($null -ne $device.IsCharging -and $device.IsCharging -isnot [bool]) -or
             (($device.IsCharging -is [bool]) -ne $expectsCharging) -or
-            $device.Connection -notin '蓝牙', '2.4G 接收器', 'USB 无线接收器' -or
+            $device.Connection -notin '蓝牙', '2.4G 接收器', 'USB 无线接收器', 'USB 手柄接口' -or
+            ($device.Connection -eq 'USB 手柄接口' -and $device.Kind -ne 'controller') -or
             $device.Kind -notin 'keyboard', 'mouse', 'headphones', 'controller', 'other' -or
             ($null -ne $device.Percent -and ($device.Percent -isnot [long] -or
              $device.Percent -lt 0 -or $device.Percent -gt 100))) {

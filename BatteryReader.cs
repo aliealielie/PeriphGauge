@@ -49,6 +49,9 @@ internal static class BatteryReader
 
     private static readonly PropertyKey Battery = new("104ea319-6ee2-4701-bd47-8ddbf425bbe5", 2);
     private static readonly PropertyKey BusName = new("540b947e-8b40-45bc-a8a2-6a0b894cbda2", 4);
+    private static readonly PropertyKey DeviceDescription = new("a45c254e-df1c-4efd-8020-67d146a850e0", 2);
+    private static readonly PropertyKey Service = new("a45c254e-df1c-4efd-8020-67d146a850e0", 6);
+    private static readonly PropertyKey LocationPaths = new("a45c254e-df1c-4efd-8020-67d146a850e0", 37);
     private static readonly PropertyKey Container = new("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c", 2);
     private static readonly PropertyKey Category = new("78c34fc8-104a-4aca-9ea4-524d52996e57", 90);
 
@@ -68,7 +71,7 @@ internal static class BatteryReader
             .ToArray();
 
         var bluetooth = ReadBluetoothDevicesAsync(bluetoothNodes, EnumerateBluetoothAsync(true), EnumerateBluetoothAsync(false));
-        var usb = ReadReceiversAsync(instanceIds);
+        var usb = ReadUsbDevicesAsync(instanceIds);
         await Task.WhenAll(bluetooth, usb).ConfigureAwait(false);
         var (bluetoothDevices, incomplete) = await bluetooth.ConfigureAwait(false);
         var readings = bluetoothDevices.Concat(await usb.ConfigureAwait(false))
@@ -89,7 +92,7 @@ internal static class BatteryReader
         var devices = await Task.WhenAll(endpoints.Select(endpoint => ReadEndpointAsync(endpoint, nodes)))
             .ConfigureAwait(false);
 
-        var grouped = devices.GroupBy(reading => reading.Device.Id, StringComparer.OrdinalIgnoreCase)
+        var grouped = devices.OfType<DeviceReading>().GroupBy(reading => reading.Device.Id, StringComparer.OrdinalIgnoreCase)
             .Select(group =>
             {
                 var preferred = group.FirstOrDefault(reading => reading.Device.Percent.HasValue) ?? group.First();
@@ -141,7 +144,7 @@ internal static class BatteryReader
         }
     }
 
-    private static async Task<DeviceReading> ReadEndpointAsync(BluetoothEndpoint endpoint, BluetoothNode[] nodes)
+    private static async Task<DeviceReading?> ReadEndpointAsync(BluetoothEndpoint endpoint, BluetoothNode[] nodes)
     {
         var info = endpoint.Info;
         var properties = info.Properties;
@@ -164,9 +167,11 @@ internal static class BatteryReader
             matchingNodes = matchingNodes.Prepend(primaryNode);
         var batteryNodes = matchingNodes.Distinct().ToArray();
         int? windowsLevel = batteryNodes.Select(node => node.Level).FirstOrDefault(level => level.HasValue);
-        int? gattLevel = endpoint.IsLowEnergy
-            ? (await ReadGattBatteryAsync(info.Id).ConfigureAwait(false)).Percent
-            : null;
+        (int? gattLevel, bool? connected) = endpoint.IsLowEnergy
+            ? await ReadGattBatteryAsync(info.Id).ConfigureAwait(false)
+            : (null, null);
+        if (connected == false)
+            return null;
 
         properties.TryGetValue(CategoryProperty, out object? categoryValue);
         string categories = $"{string.Join(' ', categoryValue as string[] ?? [])} {primaryNode?.Category}";
@@ -268,7 +273,7 @@ internal static class BatteryReader
         return (level, connected);
     }
 
-    private static async Task<DeviceReading[]> ReadReceiversAsync(string[] instanceIds)
+    private static async Task<DeviceReading[]> ReadUsbDevicesAsync(string[] instanceIds)
     {
         var devices = new List<DeviceReading>();
         foreach (string id in instanceIds)
@@ -279,6 +284,21 @@ internal static class BatteryReader
             string name = ReadText(node, BusName);
             bool isMchoseMouse = StartsWith(id, @"USB\VID_2023&PID_F013\");
             bool is24GHz = isMchoseMouse || Contains(name, "2.4G") || Contains(name, "2.4 GHz");
+            string service = ReadText(node, Service);
+            if (service.Equals("xusb22", StringComparison.OrdinalIgnoreCase) ||
+                service.Equals("xusb21", StringComparison.OrdinalIgnoreCase))
+            {
+                // Virtual Xbox controllers can present the same USB identifiers and driver.
+                if (!HasPhysicalUsbPath(ReadText(node, LocationPaths, 4096)))
+                    continue;
+                if (name.Length == 0)
+                    name = ReadText(node, DeviceDescription);
+                var controller = new BatteryDevice(id, name.Length == 0 ? "Xbox 兼容手柄" : name,
+                    "controller", is24GHz ? "2.4G 接收器" : "USB 手柄接口", ReadBatteryLevel(node));
+                devices.Add(new DeviceReading(controller, () => Task.FromResult(Locate(id, out uint current)
+                    ? controller with { Percent = ReadBatteryLevel(current) } : null)));
+                continue;
+            }
             bool isWireless = is24GHz
                 || Contains(name, "wireless receiver") || Contains(name, "wireless dongle")
                 || name.Contains("无线接收器", StringComparison.Ordinal);
@@ -299,6 +319,11 @@ internal static class BatteryReader
         }
         return devices.ToArray();
     }
+
+    private static bool HasPhysicalUsbPath(string paths) =>
+        paths.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(path =>
+            (StartsWith(path, "PCIROOT(") || StartsWith(path, "ACPI(")) &&
+            Contains(path, "#USBROOT(") && Contains(path, "#USB("));
 
     private static async Task<BatteryDevice?> RecheckReceiverAsync(BatteryDevice previous)
     {
@@ -323,19 +348,33 @@ internal static class BatteryReader
 
     private static string DeviceKind(string name, string categories)
     {
-        string description = $"{categories} {name}";
-        if (Contains(description, "keyboard") || name.Contains("键盘", StringComparison.Ordinal)
-            || StartsWith(name, "MCHOSE K"))
+        string? kind = KindFromText(categories) ?? KindFromText(name);
+        if (kind is not null)
+            return kind;
+        string model = name.Replace(" ", "").ToUpperInvariant();
+        return model switch
+        {
+            "MCHOSEA5" => "mouse",
+            "FLYDIGIVADER3" or "FLYDIGIVADER3PRO" or "VADER3" or "VADER3PRO"
+                or "飞智黑武士3" or "飞智黑武士3PRO" or "黑武士3" or "黑武士3PRO" => "controller",
+            _ when StartsWith(name, "MCHOSE K") || model == "MCHOSEK99" => "keyboard",
+            _ => "other"
+        };
+    }
+
+    private static string? KindFromText(string description)
+    {
+        if (Contains(description, "keyboard") || description.Contains("键盘", StringComparison.Ordinal))
             return "keyboard";
-        if (Contains(description, "mouse") || name.Contains("鼠标", StringComparison.Ordinal))
+        if (Contains(description, "mouse") || description.Contains("鼠标", StringComparison.Ordinal))
             return "mouse";
         if (Contains(description, "headset") || Contains(description, "headphone")
-            || Contains(description, "earbuds") || name.Contains("耳机", StringComparison.Ordinal))
+            || Contains(description, "earbuds") || description.Contains("耳机", StringComparison.Ordinal))
             return "headphones";
-        if (Contains(description, "gamepad") || Contains(description, "gamecontroller")
-            || Contains(description, "controller") || name.Contains("手柄", StringComparison.Ordinal))
+        if (Contains(description, "gamepad") || Contains(description, "input.gaming")
+            || Contains(description, "controller") || description.Contains("手柄", StringComparison.Ordinal))
             return "controller";
-        return "other";
+        return null;
     }
 
     private static BluetoothNode? ReadBluetoothNode(string id)
@@ -363,11 +402,11 @@ internal static class BatteryReader
     private static bool Contains(string value, string part) =>
         value.Contains(part, StringComparison.OrdinalIgnoreCase);
 
-    private static string ReadText(uint node, PropertyKey key)
+    private static string ReadText(uint node, PropertyKey key, uint maxSize = 512)
     {
         const uint devpropString = 0x12;
         const uint devpropStringList = 0x2012;
-        byte[]? result = ReadProperty(node, key, 512, devpropString, devpropStringList);
+        byte[]? result = ReadProperty(node, key, maxSize, devpropString, devpropStringList);
         return result is null ? "" : Encoding.Unicode.GetString(result).TrimEnd('\0').Replace('\0', ' ').Trim();
     }
 

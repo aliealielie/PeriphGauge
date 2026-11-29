@@ -10,10 +10,22 @@ internal static class BatteryRingVisual
     internal const string Green = "#50E65B";
     internal const string Red = "#FF484C";
 
+    internal static string ConnectionLabel(string connection) => connection switch
+    {
+        "2.4G 接收器" => "2.4 GHz 接收器",
+        "USB 手柄接口" => "接收器 / USB",
+        _ => connection
+    };
+
     internal static string ReadingLabel(BatteryDevice device)
     {
         if (device.Percent is not (>= 0 and <= 100))
-            return "未上报电量";
+            return device.Connection switch
+            {
+                "2.4G 接收器" or "USB 无线接收器" => "接收器未上报电量",
+                "USB 手柄接口" => "接口未上报电量",
+                _ => "未上报电量"
+            };
 
         string kind = device.IsCurrent && device.Percent <= LowThreshold ? "低电量" : "电量";
         string label = $"{kind} {device.Percent}%";
