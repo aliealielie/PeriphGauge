@@ -247,7 +247,7 @@ public partial class MainWindow : Window
             _ => "无线设备"
         };
 
-        int? value = device.Percent is >= 0 and <= 100 ? device.Percent : null;
+        int? value = device.DisplayPercent;
         string readingNote = device.ReadingNote;
         string batteryLabel = BatteryRingVisual.ReadingLabel(device);
         string detail = readingNote.Length > 0 ? $"{kindLabel} · {readingNote}" : value switch
@@ -257,7 +257,7 @@ public partial class MainWindow : Window
             _ => kindLabel
         };
         var (ringArc, ringTone, ringTrack) = BatteryRingVisual.Create(value);
-        return new DeviceRow(device.Name, device.Kind, detail, value, batteryLabel, device.LastKnownAt.HasValue,
+        return new DeviceRow(device.Name, device.Kind, detail, value, batteryLabel, device.IsHistorical,
             ringArc, ringTone, ringTrack);
     }
 

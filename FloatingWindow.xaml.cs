@@ -49,7 +49,7 @@ public partial class FloatingWindow : Window
         DeviceItems.ItemsSource = rows;
         var ranked = devices.OrderByDescending(device => device.IsCurrent)
             .ThenByDescending(device => device.Connection == "蓝牙" && device.LastKnownAt is null)
-            .ThenByDescending(device => device.LastKnownAt.HasValue)
+            .ThenByDescending(device => device.IsHistorical)
             .ToArray();
         var firstOfEachKind = ranked.DistinctBy(device => device.Kind)
             .OrderBy(device => device.Kind switch { "keyboard" => 0, "mouse" => 1, _ => 2 });
@@ -400,8 +400,8 @@ public partial class FloatingWindow : Window
 
     private static DeviceRow ToRow(BatteryDevice device, bool hasDivider)
     {
-        int? value = device.Percent is >= 0 and <= 100 ? device.Percent : null;
-        bool isHistorical = device.LastKnownAt.HasValue;
+        int? value = device.DisplayPercent;
+        bool isHistorical = device.IsHistorical;
         string battery = value is int percent ? $"{percent}%" : "—";
         string batteryLabel = BatteryRingVisual.ReadingLabel(device);
         string readingNote = value.HasValue ? device.ReadingNote : batteryLabel;

@@ -20,6 +20,10 @@ try {
         $expectsCharging = $device.Name -eq 'MCHOSE A5' -and $device.Kind -eq 'mouse' -and
             $device.Connection -eq '2.4G 接收器' -and $null -ne $device.Percent
         if ([string]::IsNullOrWhiteSpace($device.Name) -or
+            $null -eq $device.PSObject.Properties['StationLastPercent'] -or
+            ($null -ne $device.StationLastPercent -and ($device.Kind -ne 'controller' -or
+                $device.Connection -ne '2.4G 接收器' -or $device.StationLastPercent -isnot [long] -or
+                $device.StationLastPercent -lt 0 -or $device.StationLastPercent -gt 100)) -or
             $null -eq $device.PSObject.Properties['IsCharging'] -or
             ($null -ne $device.IsCharging -and $device.IsCharging -isnot [bool]) -or
             (($device.IsCharging -is [bool]) -ne $expectsCharging) -or
@@ -31,7 +35,7 @@ try {
             throw 'Unexpected device record in the scan.'
         }
     }
-    $devices | Format-Table Name, Kind, Connection, Percent, IsCharging
+    $devices | Format-Table Name, Kind, Connection, Percent, StationLastPercent, IsCharging
     Write-Output "Smoke test passed ($($devices.Count) devices)."
 }
 finally {

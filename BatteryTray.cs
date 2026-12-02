@@ -109,10 +109,10 @@ internal sealed class BatteryTray : IDisposable
     internal void Update(IReadOnlyList<BatteryDevice> devices)
     {
         var ordered = devices
-            .OrderBy(device => device.IsCurrent ? 0 : device.LastKnownAt.HasValue ? 1 : 2)
-            .ThenBy(device => ValidPercent(device) ?? 101)
+            .OrderBy(device => device.IsCurrent ? 0 : device.IsHistorical ? 1 : 2)
+            .ThenBy(device => device.DisplayPercent ?? 101)
             .ToArray();
-        int? lowest = ordered.FirstOrDefault() is { IsCurrent: true } first ? ValidPercent(first) : null;
+        int? lowest = ordered.FirstOrDefault() is { IsCurrent: true } first ? first.Percent : null;
         SetPercent(lowest);
 
         string tooltip = lowest is int level ? $"外设电量 · 最低 {level}%" : Program.Name;
@@ -124,7 +124,7 @@ internal sealed class BatteryTray : IDisposable
             var device = ordered[i];
             string connection = device.Connection == "2.4G 接收器" ? "2.4G" : BatteryRingVisual.ConnectionLabel(device.Connection);
             string name = ShortDeviceName(device.Name);
-            string suffix = ValidPercent(device) is int percent ? $"{percent}%" : BatteryRingVisual.ReadingLabel(device);
+            string suffix = device.DisplayPercent is int percent ? $"{percent}%" : BatteryRingVisual.ReadingLabel(device);
             string note = device.ReadingNote;
             if (note.Length > 0)
                 suffix += $" · {note}";
@@ -147,8 +147,6 @@ internal sealed class BatteryTray : IDisposable
         name = name.Replace('\r', ' ').Replace('\n', ' ');
         return name.Length > 35 ? name[..(char.IsHighSurrogate(name[33]) ? 33 : 34)] + "…" : name;
     }
-
-    private static int? ValidPercent(BatteryDevice device) => device.Percent is >= 0 and <= 100 ? device.Percent : null;
 
     internal void ShowError()
     {

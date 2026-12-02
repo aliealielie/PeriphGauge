@@ -194,6 +194,17 @@ try {
         $allRows[4].Connection -ne '接收器 / USB' -or $allRows[4].BatteryLabel -ne '接口未上报电量') {
         throw 'Expanded view lost a connection or presented an unknown controller battery or transport incorrectly.'
     }
+    $stationPercent = $deviceType.GetProperty('StationLastPercent', $members)
+    foreach ($level in 62, 0) {
+        $stationPercent.SetValue($modes[4], [int]$level)
+        $type.GetMethod('SetDevices', $members).Invoke($widget, (, $modes))
+        $row = $widget.FindName('DeviceItems').ItemsSource[4]
+        $note = if ($level -eq 0) { '空间站上报待确认' } else { '空间站上次上报' }
+        if (!$row.IsHistorical -or $row.Battery -ne "$level%" -or $row.ReadingNote -ne $note -or
+            $row.BatteryLabel -ne "电量 $level% · $note" -or $null -ne $modes[4].Percent) {
+            throw 'Station cache must stay separate from current and low battery readings.'
+        }
+    }
     $modes[2] = New-Reading 'm-usb' '双模鼠标' 'mouse' '2.4G 接收器' 57 ([DateTimeOffset]::Now)
     $type.GetMethod('SetDevices', $members).Invoke($widget, (, $modes))
     if ($widget.FindName('CompactItems').ItemsSource[1].Connection -ne '蓝牙') {

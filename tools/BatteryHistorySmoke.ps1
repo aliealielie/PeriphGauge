@@ -6,7 +6,10 @@ $history = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../BatteryHistory.
 Add-Type -CompilerOptions '/nullable:enable' -TypeDefinition ($history + @'
 
 internal sealed record BatteryDevice(string Id, string Name, string Kind, string Connection, int? Percent,
-    bool? IsCharging = null, DateTimeOffset? LastKnownAt = null);
+    bool? IsCharging = null, DateTimeOffset? LastKnownAt = null)
+{
+    internal int? StationLastPercent { get; init; }
+}
 
 public static class BatteryHistorySmoke
 {
@@ -18,7 +21,24 @@ public static class BatteryHistorySmoke
         await FailedConfirmation();
         await DisconnectedDevice();
         await LowBatteryCrossings();
+        await StationCache();
         await IncompleteBluetoothScan();
+    }
+
+    private static async Task StationCache()
+    {
+        var fixture = new Fixture();
+        var controller = Device("pad", null);
+        foreach (int level in new[] { 62, 0, 0 })
+        {
+            var result = await fixture.Refresh([controller with { StationLastPercent = level }]);
+            Check(result, null);
+            if (result.Single().StationLastPercent != level)
+                throw new InvalidOperationException("Station report was lost before display.");
+            fixture.CheckAlerts(0);
+        }
+        if ((await fixture.Refresh([controller])).Single().StationLastPercent != null)
+            throw new InvalidOperationException("Station report survived loss of its source.");
     }
 
     private static async Task ShortGaps()

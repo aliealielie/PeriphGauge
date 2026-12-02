@@ -15,11 +15,23 @@ namespace WirelessBattery;
 internal sealed record BatteryDevice(string Id, string Name, string Kind, string Connection, int? Percent,
     bool? IsCharging = null, DateTimeOffset? LastKnownAt = null)
 {
+    internal int? StationLastPercent { get; init; }
+    internal int? DisplayPercent => Percent is >= 0 and <= 100 ? Percent
+        : StationLastPercent is >= 0 and <= 100 ? StationLastPercent : null;
     internal bool IsCurrent => Percent is >= 0 and <= 100 && LastKnownAt is null;
+    internal bool IsHistorical => DisplayPercent.HasValue && !IsCurrent;
 
-    internal string ReadingNote => LastKnownAt is { } last
-        ? $"上次 {last.ToLocalTime():HH:mm}"
-        : IsCurrent && IsCharging == true ? "充电中" : string.Empty;
+    internal string ReadingNote
+    {
+        get
+        {
+            if (LastKnownAt is { } last)
+                return $"上次 {last.ToLocalTime():HH:mm}";
+            if (IsHistorical)
+                return StationLastPercent == 0 ? "空间站上报待确认" : "空间站上次上报";
+            return IsCurrent && IsCharging == true ? "充电中" : string.Empty;
+        }
+    }
 }
 
 internal sealed class BatteryScan(List<BatteryDevice> devices, Dictionary<string, Func<Task<BatteryDevice?>>> rechecks,
@@ -317,7 +329,30 @@ internal static class BatteryReader
                 is24GHz ? "2.4G 接收器" : "USB 无线接收器", level, isCharging);
             devices.Add(new DeviceReading(device, () => RecheckReceiverAsync(device)));
         }
+        // The vendor report has no Windows instance ID. Only match a single physical controller.
+        if (devices.Where(row => row.Device.Kind == "controller").ToArray() is [var candidate] &&
+            StartsWith(candidate.Device.Id, @"USB\VID_045E&PID_028E\") &&
+            candidate.Device.Name.Equals("Flydigi VADER3", StringComparison.OrdinalIgnoreCase))
+        {
+            var original = candidate.Device;
+            var refreshed = await ReadFlydigiControllerAsync(original).ConfigureAwait(false);
+            if (refreshed is null)
+                devices.Remove(candidate);
+            else
+                devices[devices.IndexOf(candidate)] = new DeviceReading(refreshed, () => ReadFlydigiControllerAsync(original));
+        }
         return devices.ToArray();
+    }
+
+    private static async Task<BatteryDevice?> ReadFlydigiControllerAsync(BatteryDevice original)
+    {
+        int? reported = await FlydigiStation3.ReadLastPercentAsync().ConfigureAwait(false);
+        if (!Locate(original.Id, out uint node))
+            return null;
+        var current = original with { Percent = ReadBatteryLevel(node) };
+        return reported.HasValue
+            ? current with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器", StationLastPercent = reported }
+            : current;
     }
 
     private static bool HasPhysicalUsbPath(string paths) =>

@@ -33,7 +33,8 @@ internal static class Program
                     device.Kind,
                     device.Connection,
                     device.Percent,
-                    device.IsCharging
+                    device.IsCharging,
+                    device.StationLastPercent
                 });
                 using var output = new FileStream(args[1], FileMode.CreateNew);
                 JsonSerializer.Serialize(output, report, new JsonSerializerOptions { WriteIndented = true });
