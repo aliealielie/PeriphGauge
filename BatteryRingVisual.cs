@@ -20,12 +20,12 @@ internal static class BatteryRingVisual
     internal static string ReadingLabel(BatteryDevice device)
     {
         if (device.DisplayPercent is not int value)
-            return device.Connection switch
+            return device.StationUnavailableReason ?? (device.Connection switch
             {
                 "2.4G 接收器" or "USB 无线接收器" => "接收器未上报电量",
                 "USB 手柄接口" => "接口未上报电量",
                 _ => "未上报电量"
-            };
+            });
 
         string kind = device.IsCurrent && value <= LowThreshold ? "低电量" : "电量";
         string label = $"{kind} {value}%";

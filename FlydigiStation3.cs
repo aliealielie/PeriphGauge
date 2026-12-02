@@ -18,7 +18,7 @@ internal static class FlydigiStation3
 {
     private const string ServiceName = "FDGMonitorService";
 
-    internal static async Task<int?> ReadLastPercentAsync()
+    internal static async Task<(int? Percent, string? UnavailableReason)> ReadLastPercentAsync()
     {
         try
         {
@@ -26,19 +26,21 @@ internal static class FlydigiStation3
                 "ImagePath", null) as string)?.Trim().Trim('"');
             if (image is null || !string.Equals(Path.GetFileName(image), "GameControllerService.exe", StringComparison.OrdinalIgnoreCase)
                 || Path.GetDirectoryName(image) is not { Length: > 0 } directory)
-                return null;
+                return default;
 
-            int pid = RunningServicePid();
+            var (pid, stopped) = GetServiceStatus();
+            if (stopped)
+                return (null, "空间站后台服务未启动");
             if (pid == 0 || !int.TryParse(await File.ReadAllTextAsync(Path.Combine(directory, "port.txt")).ConfigureAwait(false),
                     out int port) || port is <= 0 or >= 65535 || !OwnsLocalPort(pid, port + 1))
-                return null;
+                return default;
 
             // The service always sends its reply to the UI port. Leave that port to an open Space Station.
             Process[] clients = Process.GetProcessesByName("FlydigiSpaceStation");
             foreach (var client in clients)
                 client.Dispose();
             if (clients.Length != 0)
-                return null;
+                return (null, "空间站界面运行中，暂缓读取");
 
             using var socket = new UdpClient(AddressFamily.InterNetwork) { ExclusiveAddressUse = true };
             socket.Client.Bind(new IPEndPoint(IPAddress.Loopback, port));
@@ -51,7 +53,7 @@ internal static class FlydigiStation3
                 var reply = await socket.ReceiveAsync(timeout.Token).ConfigureAwait(false);
                 if (reply.RemoteEndPoint.Address.Equals(IPAddress.Loopback) && OwnsLocalPort(pid, reply.RemoteEndPoint.Port)
                     && TryReadReport(reply.Buffer, out int? percent))
-                    return percent;
+                    return (percent, null);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException
@@ -59,7 +61,7 @@ internal static class FlydigiStation3
         {
             // The optional service or its UI may change state while the scan is running.
         }
-        return null;
+        return default;
     }
 
     private sealed record Envelope(string? Action, int? ActionNew, string? ActionData);
@@ -99,21 +101,22 @@ internal static class FlydigiStation3
         catch (JsonException) { return false; }
     }
 
-    private static int RunningServicePid()
+    private static (int Pid, bool Stopped) GetServiceStatus()
     {
         IntPtr manager = OpenSCManagerW(null, null, 1); // SC_MANAGER_CONNECT
         if (manager == IntPtr.Zero)
-            return 0;
+            return default;
         try
         {
             IntPtr service = OpenServiceW(manager, ServiceName, 4); // SERVICE_QUERY_STATUS
             if (service == IntPtr.Zero)
-                return 0;
+                return default;
             try
             {
                 int[] status = new int[9]; // SERVICE_STATUS_PROCESS, dwCurrentState and dwProcessId
-                return QueryServiceStatusEx(service, 0, status, status.Length * sizeof(int), out _) && status[1] == 4
-                    ? status[7] : 0;
+                if (!QueryServiceStatusEx(service, 0, status, status.Length * sizeof(int), out _))
+                    return default;
+                return (status[1] == 4 ? status[7] : 0, status[1] == 1);
             }
             finally { CloseServiceHandle(service); }
         }

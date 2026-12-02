@@ -194,6 +194,22 @@ try {
         $allRows[4].Connection -ne '接收器 / USB' -or $allRows[4].BatteryLabel -ne '接口未上报电量') {
         throw 'Expanded view lost a connection or presented an unknown controller battery or transport incorrectly.'
     }
+    $stationReason = $deviceType.GetProperty('StationUnavailableReason', $members)
+    foreach ($reason in '空间站界面运行中，暂缓读取', '空间站后台服务未启动') {
+        $stationReason.SetValue($modes[4], $reason)
+        $type.GetMethod('SetDevices', $members).Invoke($widget, (, $modes))
+        $row = $widget.FindName('DeviceItems').ItemsSource[4]
+        if ($row.Battery -ne '—' -or $row.BatteryLabel -ne $reason -or $row.ReadingNote -ne $reason) {
+            throw 'Missing Flydigi data must show the known service condition with an unknown battery.'
+        }
+    }
+    $modes[4] = New-Reading 'controller' 'Flydigi VADER3' 'controller' 'USB 手柄接口' 45
+    $stationReason.SetValue($modes[4], '空间站后台服务未启动')
+    $type.GetMethod('SetDevices', $members).Invoke($widget, (, $modes))
+    if ($widget.FindName('DeviceItems').ItemsSource[4].BatteryLabel -ne '电量 45%') {
+        throw 'A current Windows reading must take priority over an unavailable vendor channel.'
+    }
+    $modes[4] = New-Reading 'controller' 'Flydigi VADER3' 'controller' 'USB 手柄接口' $null
     $stationPercent = $deviceType.GetProperty('StationLastPercent', $members)
     foreach ($level in 62, 0) {
         $stationPercent.SetValue($modes[4], [int]$level)

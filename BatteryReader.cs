@@ -16,6 +16,7 @@ internal sealed record BatteryDevice(string Id, string Name, string Kind, string
     bool? IsCharging = null, DateTimeOffset? LastKnownAt = null)
 {
     internal int? StationLastPercent { get; init; }
+    internal string? StationUnavailableReason { get; init; }
     internal int? DisplayPercent => Percent is >= 0 and <= 100 ? Percent
         : StationLastPercent is >= 0 and <= 100 ? StationLastPercent : null;
     internal bool IsCurrent => Percent is >= 0 and <= 100 && LastKnownAt is null;
@@ -346,13 +347,13 @@ internal static class BatteryReader
 
     private static async Task<BatteryDevice?> ReadFlydigiControllerAsync(BatteryDevice original)
     {
-        int? reported = await FlydigiStation3.ReadLastPercentAsync().ConfigureAwait(false);
+        var (reported, reason) = await FlydigiStation3.ReadLastPercentAsync().ConfigureAwait(false);
         if (!Locate(original.Id, out uint node))
             return null;
         var current = original with { Percent = ReadBatteryLevel(node) };
         return reported.HasValue
             ? current with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器", StationLastPercent = reported }
-            : current;
+            : current with { StationUnavailableReason = current.IsCurrent ? null : reason };
     }
 
     private static bool HasPhysicalUsbPath(string paths) =>
