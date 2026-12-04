@@ -20,7 +20,7 @@ internal sealed class BatteryTray : IDisposable
     private readonly Forms.ToolStripMenuItem lowBatteryAlertsItem;
     private readonly Icon baseIcon;
     private Icon? batteryIcon;
-    private int? displayedPercent;
+    private string displayedText = "—";
 
     internal event EventHandler<Point?>? OpenRequested;
     internal event EventHandler? RefreshRequested;
@@ -33,7 +33,7 @@ internal sealed class BatteryTray : IDisposable
 
     internal BatteryTray()
     {
-        baseIcon = DrawBatteryIcon(null);
+        baseIcon = DrawBatteryIcon(null, "—");
         var darkRenderer = new TrayMenuRenderer();
         menu = new Forms.ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
         menu.Opening += (_, _) =>
@@ -99,7 +99,7 @@ internal sealed class BatteryTray : IDisposable
 
         const int visibleDevices = 3;
         string text = string.Join("\n", devices.Take(visibleDevices)
-            .Select(device => $"{ShortDeviceName(device.Name)} 剩余 {device.Percent}%"));
+            .Select(device => $"{ShortDeviceName(device.Name)} 剩余 {device.BatteryText}"));
         if (devices.Count > visibleDevices)
             text += $"\n另有 {devices.Count - visibleDevices} 台设备电量较低";
         notifyIcon.BalloonTipText = text;
@@ -112,10 +112,10 @@ internal sealed class BatteryTray : IDisposable
             .OrderBy(device => device.IsCurrent ? 0 : device.IsHistorical ? 1 : 2)
             .ThenBy(device => device.DisplayPercent ?? 101)
             .ToArray();
-        int? lowest = ordered.FirstOrDefault() is { IsCurrent: true } first ? first.Percent : null;
-        SetPercent(lowest);
+        var lowest = ordered.FirstOrDefault(device => device.IsCurrent);
+        SetReading(lowest);
 
-        string tooltip = lowest is int level ? $"外设电量 · 最低 {level}%" : Program.Name;
+        string tooltip = lowest is null ? Program.Name : $"外设电量 · 最低 {lowest.BatteryText}";
         if (devices.Count == 0)
             tooltip += "\n暂无已连接的无线设备";
 
@@ -124,9 +124,9 @@ internal sealed class BatteryTray : IDisposable
             var device = ordered[i];
             string connection = device.Connection == "2.4G 接收器" ? "2.4G" : BatteryRingVisual.ConnectionLabel(device.Connection);
             string name = ShortDeviceName(device.Name);
-            string suffix = device.DisplayPercent is int percent ? $"{percent}%" : BatteryRingVisual.ReadingLabel(device);
+            string suffix = device.DisplayPercent.HasValue ? device.BatteryText : BatteryRingVisual.ReadingLabel(device);
             string note = device.ReadingNote;
-            if (note.Length > 0)
+            if (device.DisplayPercent.HasValue && note.Length > 0)
                 suffix += $" · {note}";
             string line = $"\n{name} · {connection} · {suffix}";
             int skipped = ordered.Length - i;
@@ -150,23 +150,24 @@ internal sealed class BatteryTray : IDisposable
 
     internal void ShowError()
     {
-        SetPercent(null);
+        SetReading(null);
         notifyIcon.Text = "外设电量\n暂时无法读取电量 · 单击可打开面板";
     }
 
-    private void SetPercent(int? percent)
+    private void SetReading(BatteryDevice? device)
     {
-        if (displayedPercent == percent)
+        string text = device?.BatteryText.TrimEnd('%') ?? "—";
+        if (displayedText == text)
             return;
 
         var oldIcon = batteryIcon;
-        batteryIcon = percent is int level ? DrawBatteryIcon(level) : null;
+        batteryIcon = device is null ? null : DrawBatteryIcon(device.Percent, text);
         notifyIcon.Icon = batteryIcon ?? baseIcon;
-        displayedPercent = percent;
+        displayedText = text;
         oldIcon?.Dispose();
     }
 
-    private static Icon DrawBatteryIcon(int? level)
+    private static Icon DrawBatteryIcon(int? level, string text)
     {
         // Render oversize so Windows can scale the same icon for different tray DPIs.
         using var bitmap = new Bitmap(48, 48);
@@ -187,7 +188,7 @@ internal sealed class BatteryTray : IDisposable
             badge.CloseFigure();
             graphics.FillPath(background, badge);
             graphics.DrawPath(outline, badge);
-            using var font = new Font("Segoe UI", level switch { 100 => 22, >= 10 => 29, _ => 32 },
+            using var font = new Font("Segoe UI", text.Length switch { 3 => 22, 2 => 29, _ => 32 },
                 FontStyle.Bold, GraphicsUnit.Pixel);
             using var format = new StringFormat(StringFormat.GenericTypographic)
             {
@@ -195,7 +196,7 @@ internal sealed class BatteryTray : IDisposable
                 LineAlignment = StringAlignment.Center,
                 FormatFlags = StringFormatFlags.NoWrap
             };
-            graphics.DrawString(level?.ToString() ?? "—", font, foreground, new RectangleF(1, 0, 46, 38), format);
+            graphics.DrawString(text, font, foreground, new RectangleF(1, 0, 46, 38), format);
             if (level is int percent)
             {
                 Color accent = ColorTranslator.FromHtml(percent <= BatteryRingVisual.LowThreshold

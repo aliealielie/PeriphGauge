@@ -33,4 +33,28 @@ foreach ($model in @(
     }
 }
 if ($kind.Invoke($null, @('MCHOSE A5', 'Input.Keyboard')) -ne 'keyboard') { throw 'Model overrode device category.' }
-'Gamepad USB topology and dual-mode device identification checks passed.'
+
+# Fields captured from the wireless DInput device-info reply on firmware 6.7.5.1.
+$parser = $assembly.GetType('WirelessBattery.FlydigiReceiver', $true).GetMethod('ParseLevel', $static)
+$frame = [byte[]]::new(32)
+$frame[0] = 4; $frame[3] = 80; $frame[9] = 0x51; $frame[10] = 0x67; $frame[15] = 0xEC
+foreach ($code in 1..5) {
+    $frame[11] = $code
+    if ($parser.Invoke($null, (, $frame)) -ne $code) { throw "Lost battery level $code." }
+}
+foreach ($raw in 0x10, 0x13, 0x15) {
+    $frame[11] = $raw
+    if ($parser.Invoke($null, (, $frame)) -ne 6) { throw 'Charging flag was mistaken for a level.' }
+}
+foreach ($raw in 0, 6, 7, 0x16, 0x62, 0x72, 0xFF) {
+    $frame[11] = $raw
+    if ($null -ne $parser.Invoke($null, (, $frame))) { throw "Unsupported battery byte $raw was accepted." }
+}
+$frame[11] = 3
+foreach ($offset in 0, 3, 9, 10, 13, 15) {
+    $frame[$offset] = $frame[$offset] -bxor 1
+    if ($null -ne $parser.Invoke($null, (, $frame))) { throw "Wrong device or report accepted at offset $offset." }
+    $frame[$offset] = $frame[$offset] -bxor 1
+}
+if ($null -ne $parser.Invoke($null, (, [byte[]]$frame[0..14]))) { throw 'Truncated report was accepted.' }
+'Gamepad topology, dual-mode identification and Flydigi DInput battery checks passed.'

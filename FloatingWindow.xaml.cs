@@ -402,13 +402,12 @@ public partial class FloatingWindow : Window
     {
         int? value = device.DisplayPercent;
         bool isHistorical = device.IsHistorical;
-        string battery = value is int percent ? $"{percent}%" : "—";
         string batteryLabel = BatteryRingVisual.ReadingLabel(device);
         string readingNote = value.HasValue ? device.ReadingNote : batteryLabel;
 
         string connection = BatteryRingVisual.ConnectionLabel(device.Connection);
         var (ringArc, ringTone, ringTrack) = BatteryRingVisual.Create(value);
-        return new DeviceRow(device.Name, device.Kind, connection, hasDivider, battery,
+        return new DeviceRow(device.Name, device.Kind, connection, hasDivider, device.BatteryText,
             isHistorical ? "#B6B6B6" : value.HasValue ? "#FFFFFF" : "#969696",
             readingNote, isHistorical, batteryLabel, $"{device.Name} · {connection} · {batteryLabel}",
             ringArc, ringTone, ringTrack);

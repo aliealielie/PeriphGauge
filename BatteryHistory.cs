@@ -88,7 +88,9 @@ internal sealed class BatteryHistory
                 latest.Remove(device.Id);
                 continue;
             }
-            if (reread is not null && ValidPercent(reread) is int confirmed && device.Percent is int candidate &&
+            if (reread?.IsChargingOnly == true)
+                updated.Add(Record(reread, null, finishedAt, confirmedLow));
+            else if (reread is not null && ValidPercent(reread) is int confirmed && device.Percent is int candidate &&
                 (Math.Abs(confirmed - latest[device.Id].Percent) < JumpThreshold || Math.Abs(confirmed - candidate) <= ConfirmationTolerance))
                 updated.Add(Record(reread, confirmed, finishedAt, confirmedLow));
             else
@@ -112,11 +114,27 @@ internal sealed class BatteryHistory
             latest[device.Id] = new Confirmed(current, at, alertSent);
             return current;
         }
+        if (device.IsChargingOnly)
+        {
+            latest.Remove(device.Id);
+            return device with { BatteryLevel = null, StationLastPercent = null, LastKnownAt = null };
+        }
         if (latest.TryGetValue(device.Id, out var previous) && IsRecent(previous.At, at))
-            return device with { Percent = previous.Percent, IsCharging = null, LastKnownAt = previous.At };
+        {
+            var source = previous.Device;
+            return device with
+            {
+                Name = source.BatteryLevel.HasValue ? source.Name : device.Name,
+                Connection = source.BatteryLevel.HasValue ? source.Connection : device.Connection,
+                Percent = previous.Percent,
+                BatteryLevel = source.BatteryLevel,
+                IsCharging = null,
+                LastKnownAt = previous.At
+            };
+        }
 
         latest.Remove(device.Id);
-        return device with { Percent = null, IsCharging = null, LastKnownAt = null };
+        return device with { Percent = null, BatteryLevel = null, IsCharging = null, LastKnownAt = null };
     }
 
     private static int? ValidPercent(BatteryDevice device) => device.Percent is >= 0 and <= 100 ? device.Percent : null;

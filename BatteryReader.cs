@@ -15,12 +15,16 @@ namespace WirelessBattery;
 internal sealed record BatteryDevice(string Id, string Name, string Kind, string Connection, int? Percent,
     bool? IsCharging = null, DateTimeOffset? LastKnownAt = null)
 {
+    internal int? BatteryLevel { get; init; }
     internal int? StationLastPercent { get; init; }
     internal string? StationUnavailableReason { get; init; }
     internal int? DisplayPercent => Percent is >= 0 and <= 100 ? Percent
         : StationLastPercent is >= 0 and <= 100 ? StationLastPercent : null;
     internal bool IsCurrent => Percent is >= 0 and <= 100 && LastKnownAt is null;
     internal bool IsHistorical => DisplayPercent.HasValue && !IsCurrent;
+    internal bool IsChargingOnly => Kind == "controller" && IsCharging == true && Percent is null;
+    internal string BatteryText => BatteryLevel is int level ? $"{level}/5"
+        : DisplayPercent is int percent ? $"{percent}%" : "—";
 
     internal string ReadingNote
     {
@@ -30,7 +34,7 @@ internal sealed record BatteryDevice(string Id, string Name, string Kind, string
                 return $"上次 {last.ToLocalTime():HH:mm}";
             if (IsHistorical)
                 return StationLastPercent == 0 ? "空间站上报待确认" : "空间站上次上报";
-            return IsCurrent && IsCharging == true ? "充电中" : string.Empty;
+            return (IsCurrent || IsChargingOnly) && IsCharging == true ? "充电中" : string.Empty;
         }
     }
 }
@@ -295,6 +299,16 @@ internal static class BatteryReader
                 continue;
 
             string name = ReadText(node, BusName);
+            if (StartsWith(id, @"USB\VID_04B4&PID_2412\") &&
+                name.Equals("Flydigi VADER3", StringComparison.OrdinalIgnoreCase) &&
+                HasPhysicalUsbPath(ReadText(node, LocationPaths, 4096)))
+            {
+                var controller = new BatteryDevice(id, name, "controller", "USB 手柄接口", null);
+                var reading = await ReadFlydigiDInputAsync(controller).ConfigureAwait(false);
+                if (reading is not null)
+                    devices.Add(new DeviceReading(reading, () => ReadFlydigiDInputAsync(controller)));
+                continue;
+            }
             bool isMchoseMouse = StartsWith(id, @"USB\VID_2023&PID_F013\");
             bool is24GHz = isMchoseMouse || Contains(name, "2.4G") || Contains(name, "2.4 GHz");
             string service = ReadText(node, Service);
@@ -343,6 +357,21 @@ internal static class BatteryReader
                 devices[devices.IndexOf(candidate)] = new DeviceReading(refreshed, () => ReadFlydigiControllerAsync(original));
         }
         return devices.ToArray();
+    }
+
+    private static async Task<BatteryDevice?> ReadFlydigiDInputAsync(BatteryDevice original)
+    {
+        if (!Locate(original.Id, out uint root))
+            return null;
+        int? code = await Task.Run(() => FlydigiReceiver.ReadLevel(root)).ConfigureAwait(false);
+        if (!Locate(original.Id, out uint node))
+            return null;
+        if (code is null)
+            return original with { Percent = ReadBatteryLevel(node) };
+
+        int? level = code is >= 0 and <= 5 ? code : null;
+        return original with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器",
+            BatteryLevel = level, Percent = level * 20, IsCharging = code == 6 ? true : null };
     }
 
     private static async Task<BatteryDevice?> ReadFlydigiControllerAsync(BatteryDevice original)

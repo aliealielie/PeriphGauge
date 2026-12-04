@@ -19,6 +19,8 @@ internal static class BatteryRingVisual
 
     internal static string ReadingLabel(BatteryDevice device)
     {
+        if (device.IsChargingOnly)
+            return "充电中";
         if (device.DisplayPercent is not int value)
             return device.StationUnavailableReason ?? (device.Connection switch
             {
@@ -28,7 +30,7 @@ internal static class BatteryRingVisual
             });
 
         string kind = device.IsCurrent && value <= LowThreshold ? "低电量" : "电量";
-        string label = $"{kind} {value}%";
+        string label = device.BatteryLevel.HasValue ? $"{kind} {device.BatteryText} 格" : $"{kind} {device.BatteryText}";
         string note = device.ReadingNote;
         return note.Length > 0 ? $"{label} · {note}" : label;
     }

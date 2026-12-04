@@ -173,8 +173,8 @@ try {
     $type.GetMethod('SetDevices', $members).Invoke($widget, (, $emptyRows))
     Assert-RefreshOnOpen 'No devices' 0
 
-    function New-Reading($Id, $Name, $Kind, $Connection, $Percent, $LastKnownAt = $null) {
-        [Activator]::CreateInstance($deviceType, [object[]]@($Id, $Name, $Kind, $Connection, $Percent, $null, $LastKnownAt))
+    function New-Reading($Id, $Name, $Kind, $Connection, $Percent, $LastKnownAt = $null, $IsCharging = $null) {
+        [Activator]::CreateInstance($deviceType, [object[]]@($Id, $Name, $Kind, $Connection, $Percent, $IsCharging, $LastKnownAt))
     }
 
     $modes = [Array]::CreateInstance($deviceType, 5)
@@ -220,6 +220,39 @@ try {
             $row.BatteryLabel -ne "电量 $level% · $note" -or $null -ne $modes[4].Percent) {
             throw 'Station cache must stay separate from current and low battery readings.'
         }
+    }
+    $mainRow = $assembly.GetType('WirelessBattery.MainWindow').GetMethod('ToRow', [Reflection.BindingFlags]'Static, NonPublic')
+    $trayType = $assembly.GetType('WirelessBattery.BatteryTray')
+    $tray = [Activator]::CreateInstance($trayType, $true)
+    try {
+        $controller = [Array]::CreateInstance($deviceType, 1)
+        $controller[0] = New-Reading 'pad' '飞智 黑武士 3 Pro' 'controller' '2.4G 接收器' 60
+        $deviceType.GetProperty('BatteryLevel', $members).SetValue($controller[0], 3)
+        foreach ($chargingOnly in $false, $true) {
+            if ($chargingOnly) {
+                $controller[0] = New-Reading 'pad' '飞智 黑武士 3 Pro' 'controller' '2.4G 接收器' $null -IsCharging $true
+            }
+            $type.GetMethod('SetDevices', $members).Invoke($widget, (, $controller))
+            $trayType.GetMethod('Update', $members).Invoke($tray, (, $controller))
+            $tooltip = $trayType.GetField('notifyIcon', $members).GetValue($tray).Text
+            $iconText = $trayType.GetField('displayedText', $members).GetValue($tray)
+            $expected = if ($chargingOnly) { '—' } else { '3/5' }
+            $label = if ($chargingOnly) { '充电中' } else { '电量 3/5 格' }
+            $panel = $mainRow.Invoke($null, [object[]]@($controller[0]))
+            foreach ($row in $panel, $widget.FindName('DeviceItems').ItemsSource[0], $widget.FindName('CompactItems').ItemsSource[0]) {
+                if ($row.Battery -ne $expected -or $row.BatteryLabel -ne $label) {
+                    throw "Controller reading differed between views: expected $expected and $label."
+                }
+            }
+            if ($iconText -ne $expected -or $tooltip.Contains('%') -or
+                ($chargingOnly -and ([regex]::Matches($tooltip, '充电中').Count -ne 1 -or $tooltip.Contains('最低'))) -or
+                (!$chargingOnly -and !$tooltip.Contains('最低 3/5'))) {
+                throw "Tray did not distinguish controller levels from charging: $tooltip"
+            }
+        }
+    }
+    finally {
+        $tray.Dispose()
     }
     $modes[2] = New-Reading 'm-usb' '双模鼠标' 'mouse' '2.4G 接收器' 57 ([DateTimeOffset]::Now)
     $type.GetMethod('SetDevices', $members).Invoke($widget, (, $modes))

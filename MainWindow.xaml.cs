@@ -257,17 +257,16 @@ public partial class MainWindow : Window
             _ => kindLabel
         };
         var (ringArc, ringTone, ringTrack) = BatteryRingVisual.Create(value);
-        return new DeviceRow(device.Name, device.Kind, detail, value, batteryLabel, device.IsHistorical,
+        return new DeviceRow(device.Name, device.Kind, detail, value, device.BatteryText, batteryLabel, device.IsHistorical,
             ringArc, ringTone, ringTrack);
     }
 
     private sealed record DeviceGroup(string Name, Geometry Icon, DeviceRow[] Rows);
 
     private sealed record DeviceRow(
-        string Name, string Kind, string Detail, int? Value, string BatteryLabel, bool IsHistorical,
+        string Name, string Kind, string Detail, int? Value, string Battery, string BatteryLabel, bool IsHistorical,
         Geometry RingArc, string RingTone, string RingTrack)
     {
-        public string Battery => Value is int percent ? $"{percent}%" : "—";
         public string BatteryTone => IsHistorical ? "#B6B6B6" : Value.HasValue ? "#FFFFFF" : "#969696";
     }
 

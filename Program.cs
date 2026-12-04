@@ -32,7 +32,8 @@ internal static class Program
                     device.Name,
                     device.Kind,
                     device.Connection,
-                    device.Percent,
+                    Percent = device.BatteryLevel.HasValue ? null : device.Percent,
+                    device.BatteryLevel,
                     device.IsCharging,
                     device.StationLastPercent,
                     device.StationUnavailableReason

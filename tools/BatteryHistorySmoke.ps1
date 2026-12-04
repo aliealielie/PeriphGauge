@@ -8,7 +8,9 @@ Add-Type -CompilerOptions '/nullable:enable' -TypeDefinition ($history + @'
 internal sealed record BatteryDevice(string Id, string Name, string Kind, string Connection, int? Percent,
     bool? IsCharging = null, DateTimeOffset? LastKnownAt = null)
 {
+    internal int? BatteryLevel { get; init; }
     internal int? StationLastPercent { get; init; }
+    internal bool IsChargingOnly => Kind == "controller" && IsCharging == true && Percent is null;
 }
 
 public static class BatteryHistorySmoke
@@ -22,6 +24,7 @@ public static class BatteryHistorySmoke
         await DisconnectedDevice();
         await LowBatteryCrossings();
         await StationCache();
+        await ControllerLevels();
         await IncompleteBluetoothScan();
     }
 
@@ -39,6 +42,31 @@ public static class BatteryHistorySmoke
         }
         if ((await fixture.Refresh([controller])).Single().StationLastPercent != null)
             throw new InvalidOperationException("Station report survived loss of its source.");
+    }
+
+    private static async Task ControllerLevels()
+    {
+        var fixture = new Fixture();
+        var unknown = new BatteryDevice("pad", "Flydigi VADER3", "controller", "USB 手柄接口", null);
+        var receiver = unknown with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器" };
+        var three = receiver with { Percent = 60, BatteryLevel = 3 };
+        var one = receiver with { Percent = 20, BatteryLevel = 1 };
+        var charging = receiver with { IsCharging = true };
+        var previous = three with { LastKnownAt = fixture.Now };
+        await fixture.Refresh([three]);
+        if ((await fixture.Refresh([unknown])).Single() != previous)
+            throw new InvalidOperationException("History lost the confirmed controller level or its receiver identity.");
+        var result = await fixture.Refresh([one], [one]);
+        if (fixture.Updates.First().Devices.Single() != previous || result.Single() != one ||
+            fixture.Updates.Last().Alerts.Single().BatteryLevel != 1)
+            throw new InvalidOperationException("Pending, confirmed or low readings lost their controller level.");
+        if ((await fixture.Refresh([three], [charging])).Single() != charging)
+            throw new InvalidOperationException("A charging status must replace a pending level.");
+        if ((await fixture.Refresh([unknown])).Single() != unknown)
+            throw new InvalidOperationException("A missing reading reused the previous charge or level.");
+        await fixture.Refresh([one]);
+        if ((await fixture.Refresh([charging])).Single() != charging)
+            throw new InvalidOperationException("Charging without a level retained an old level.");
     }
 
     private static async Task ShortGaps()

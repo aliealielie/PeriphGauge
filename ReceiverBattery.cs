@@ -54,7 +54,7 @@ internal static class ReceiverBattery
         return default;
     }
 
-    private static IEnumerable<string> HidPaths(uint device)
+    internal static IEnumerable<string> HidPaths(uint device)
     {
         if (CM_Get_Child(out var child, device, 0) != 0)
             yield break;
