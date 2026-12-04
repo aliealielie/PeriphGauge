@@ -128,6 +128,7 @@ internal sealed class BatteryHistory
                 Connection = source.BatteryLevel.HasValue ? source.Connection : device.Connection,
                 Percent = previous.Percent,
                 BatteryLevel = source.BatteryLevel,
+                FromStation4 = source.FromStation4,
                 IsCharging = null,
                 LastKnownAt = previous.At
             };

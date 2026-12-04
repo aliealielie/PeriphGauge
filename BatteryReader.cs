@@ -16,6 +16,7 @@ internal sealed record BatteryDevice(string Id, string Name, string Kind, string
     bool? IsCharging = null, DateTimeOffset? LastKnownAt = null)
 {
     internal int? BatteryLevel { get; init; }
+    internal bool FromStation4 { get; init; }
     internal int? StationLastPercent { get; init; }
     internal string? StationUnavailableReason { get; init; }
     internal int? DisplayPercent => Percent is >= 0 and <= 100 ? Percent
@@ -34,6 +35,8 @@ internal sealed record BatteryDevice(string Id, string Name, string Kind, string
                 return $"上次 {last.ToLocalTime():HH:mm}";
             if (IsHistorical)
                 return StationLastPercent == 0 ? "空间站上报待确认" : "空间站上次上报";
+            if (FromStation4)
+                return IsChargingOnly ? "充电中 · 空间站 4 上报" : "空间站 4 上报";
             return (IsCurrent || IsChargingOnly) && IsCharging == true ? "充电中" : string.Empty;
         }
     }
@@ -369,20 +372,33 @@ internal static class BatteryReader
         if (code is null)
             return original with { Percent = ReadBatteryLevel(node) };
 
-        int? level = code is >= 0 and <= 5 ? code : null;
-        return original with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器",
-            BatteryLevel = level, Percent = level * 20, IsCharging = code == 6 ? true : null };
+        return WithFlydigiBatteryCode(original, code.Value, fromStation4: false);
+    }
+
+    private static BatteryDevice WithFlydigiBatteryCode(BatteryDevice device, int code, bool fromStation4)
+    {
+        int? level = code == 6 ? null : code;
+        return device with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器", BatteryLevel = level,
+            Percent = level * 20, IsCharging = code == 6 ? true : null, FromStation4 = fromStation4 };
     }
 
     private static async Task<BatteryDevice?> ReadFlydigiControllerAsync(BatteryDevice original)
     {
-        var (reported, reason) = await FlydigiStation3.ReadLastPercentAsync().ConfigureAwait(false);
         if (!Locate(original.Id, out uint node))
             return null;
         var current = original with { Percent = ReadBatteryLevel(node) };
+        if (current.IsCurrent)
+            return current;
+
+        var (code, station4Reason) = await FlydigiStation4.ReadBatteryCodeAsync().ConfigureAwait(false);
+        if (code.HasValue)
+            return Locate(original.Id, out _) ? WithFlydigiBatteryCode(original, code.Value, fromStation4: true) : null;
+        var (reported, reason) = await FlydigiStation3.ReadLastPercentAsync().ConfigureAwait(false);
+        if (!Locate(original.Id, out _))
+            return null;
         return reported.HasValue
             ? current with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器", StationLastPercent = reported }
-            : current with { StationUnavailableReason = current.IsCurrent ? null : reason };
+            : current with { StationUnavailableReason = station4Reason ?? reason };
     }
 
     private static bool HasPhysicalUsbPath(string paths) =>

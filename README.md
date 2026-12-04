@@ -38,13 +38,13 @@
 | 蓝牙 | 读取 Windows 提供的电量属性，支持标准 BLE 电量服务。是否显示百分比取决于设备上报。 |
 | 2.4 GHz 接收器 | 已实测迈从 A5（`2023:F013`）和 K99 所用的 Compx 接收器（`05AC:024F`）。A5 明确上报正在充电时显示「充电中」。Compx 接收器不同固件的充电标记含义不同，目前只显示电量。部分其他接收器可被发现，能否读取电量取决于其协议。 |
 | 接收器 / USB | 支持使用实体 USB 接口和 Xbox 360 兼容驱动的手柄。接收器与 USB 线直连可能共用驱动标识。Windows 提供电量百分比时会显示当前值。 |
-| 飞智黑武士 3 Pro · 2.4 GHz | 蓝灯 DInput 模式下直接读取接收器，界面按五格显示电量，例如「3/5」。已在固件 6.7.5.1、空间站服务停止时实测。切换到 XInput 时，程序自动改查 Windows 和空间站 3 的可用读数。 |
+| 飞智黑武士 3 Pro · 2.4 GHz | 蓝灯 DInput 直接读取接收器。白灯 XInput 可读取飞智空间站 4 后台上报的档位。两种模式均已在固件 6.7.5.1 上实测，界面按五格显示。 |
 
 黑武士 3 Pro 的背部拨杆在接收器位置时，长按正面的 FN（○）+ A 可切到蓝灯，长按 FN（○）+ X 可回到白灯。两种模式都通过同一个接收器连接，程序会自动识别。蓝灯下可在空间站关闭时读取电量。实机读到 3/5 格，对应约 60%，托盘排序和圆环按这个比例计算。充电状态目前只通过模拟回包验证。切换到蓝牙后，程序自动查询蓝牙设备上报的电量。[飞智手册](https://tencent-bbs.cdn.flydigi.com/flydigi/pdf/Vader3_usermanual.pdf)
 
-XInput 模式已在飞智空间站 3.4.9.5 上实测。空间站 3 的电量没有采样时间。面板和悬浮窗用灰色标出「空间站上次上报」，收到 0% 时标为「空间站上报待确认」。厂商将低于换算范围的值也记为零。这些读数不参与托盘最低值及低电提醒。若空间站服务未启动、官方界面正在使用通道，或有多台候选手柄，程序使用 Windows 的设备信息。
+白灯模式已在飞智空间站 4.2.3.1 上实测。只要其后台服务运行，退出空间站前台后，PeriphGauge 会自动读取档位，并标注「空间站 4 上报」。官方界面可能独占查询通道。如果显示「空间站 4 通道忙」，从空间站托盘菜单退出前台即可，PeriphGauge 会在下次刷新尝试读取。设备报告没有硬件采样时间，显示的是空间站本轮提供的档位。
 
-空间站界面打开时，如果 Windows 也没有提供电量，手柄旁会显示「空间站界面运行中，暂缓读取」。从空间站托盘菜单退出后，PeriphGauge 会在下一次刷新时尝试查询后台服务。查到的仍是厂商保存的上次报告。
+只有空间站 3.4.9.5 时，后台服务提供的是缓存百分比。面板和悬浮窗用灰色标注「空间站上次上报」，收到 0% 时标为「空间站上报待确认」。这些读数不参与托盘最低值及低电提醒。
 
 切到蓝牙后，已连接的蓝牙设备会出现在「蓝牙」组。仍插在电脑上的接收器也可能留在展开列表里；「接收器未上报电量」表示本轮只识别到接口。收起的胶囊会优先显示同类设备的新读数；已连接的蓝牙设备也优先于只有历史电量的接收器。
 
@@ -73,12 +73,13 @@ dotnet publish PeriphGauge.csproj -c Release -r win-x64 --self-contained -p:Publ
 
 构建后运行 `pwsh -File tools/GamepadSmoke.ps1` 可检查实体 USB 手柄识别和双模设备的类别判断。`WidgetCloseSmoke.ps1` 也会检查蓝牙与接收器之间切换后胶囊显示的设备和电量。
 
-使用 `--diagnose` 检查飞智手柄时，`BatteryLevel` 表示接收器返回的档位，满格为 5。`Percent` 只记录设备接口提供的百分比；按档位上报时该字段为空。`StationLastPercent` 是空间站保存的值。运行 `pwsh -File tools/FlydigiStation3Smoke.ps1` 可离线检查空间站报告解码。
+使用 `--diagnose` 检查飞智手柄时，`BatteryLevel` 表示档位，满格为 5。`BatteryLevelSource` 标记来自接收器 HID 或空间站 4。按档位上报时，`Percent` 为空。`StationLastPercent` 是空间站 3 保存的值。构建后可运行 `pwsh -File tools/FlydigiStation4Smoke.ps1` 和 `pwsh -File tools/FlydigiStation3Smoke.ps1` 离线检查报告解码。
 
 ## 参考项目与协议
 
 - [Bluetooth Battery Monitor](https://github.com/jeremygold02/bluetooth-battery-monitor) 的托盘交互及蓝牙电量读取思路。
 - [A5 Web Driver](https://github.com/z750sasr/mchose-a5-pro-max-web-driver) 和 [mchose-hid-bridge](https://github.com/arutkowski00/mchose-hid-bridge) 的迈从接收器协议资料。
 - 飞智接收器的[设备信息报告](https://github.com/uiltonlopes/flydigi-space-station-mac/blob/649b9f36cbba80deb7e7ac11309615d44f382a8e/docs/spacestation4-analysis.md#L121)和[电量档位说明](https://github.com/mkaliaha/openflydigi/blob/main/docs/device-settings.md#battery-a-05-level-and-no-finer-figure)。
+- [flydigi-battery](https://github.com/wutong233/flydigi-battery/blob/c1afd9bf2de713d1d9d1e8f5c1f8192dc737cdab/docs/protocol.md) 的空间站 4 本地设备报告协议。
 
 项目使用 [MIT 许可证](LICENSE)。便携版随附 .NET 运行时和 [HidSharp 的许可声明](HidSharp-LICENSE.txt)。

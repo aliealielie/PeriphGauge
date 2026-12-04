@@ -28,7 +28,7 @@ internal static class FlydigiStation3
                 || Path.GetDirectoryName(image) is not { Length: > 0 } directory)
                 return default;
 
-            var (pid, stopped) = GetServiceStatus();
+            var (pid, stopped) = GetServiceStatus(ServiceName);
             if (stopped)
                 return (null, "空间站后台服务未启动");
             if (pid == 0 || !int.TryParse(await File.ReadAllTextAsync(Path.Combine(directory, "port.txt")).ConfigureAwait(false),
@@ -101,14 +101,14 @@ internal static class FlydigiStation3
         catch (JsonException) { return false; }
     }
 
-    private static (int Pid, bool Stopped) GetServiceStatus()
+    internal static (int Pid, bool Stopped) GetServiceStatus(string serviceName)
     {
         IntPtr manager = OpenSCManagerW(null, null, 1); // SC_MANAGER_CONNECT
         if (manager == IntPtr.Zero)
             return default;
         try
         {
-            IntPtr service = OpenServiceW(manager, ServiceName, 4); // SERVICE_QUERY_STATUS
+            IntPtr service = OpenServiceW(manager, serviceName, 4); // SERVICE_QUERY_STATUS
             if (service == IntPtr.Zero)
                 return default;
             try

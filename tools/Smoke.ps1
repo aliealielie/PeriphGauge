@@ -28,8 +28,12 @@ try {
             $null -eq $device.PSObject.Properties['IsCharging'] -or
             ($null -ne $device.IsCharging -and $device.IsCharging -isnot [bool]) -or
             $null -eq $device.PSObject.Properties['BatteryLevel'] -or
+            $null -eq $device.PSObject.Properties['BatteryLevelSource'] -or
+            ($null -ne $device.BatteryLevelSource -and (!$flydigi -or
+                $device.BatteryLevelSource -notin 'HID', 'FlydigiSpaceStation4')) -or
             ($null -ne $device.BatteryLevel -and (!$flydigi -or $device.BatteryLevel -isnot [long] -or
-                $device.BatteryLevel -notin (0..5) -or $null -ne $device.Percent -or $null -ne $device.StationLastPercent)) -or
+                $device.BatteryLevel -notin (1..5) -or !$device.BatteryLevelSource -or
+                $null -ne $device.Percent -or $null -ne $device.StationLastPercent)) -or
             ($expectsCharging -and $null -eq $device.IsCharging) -or
             ($null -ne $device.IsCharging -and !$expectsCharging -and
                 !($flydigi -and $device.IsCharging -and $null -eq $device.BatteryLevel -and $null -eq $device.Percent)) -or
@@ -41,7 +45,7 @@ try {
             throw 'Unexpected device record in the scan.'
         }
     }
-    $devices | Format-Table Name, Kind, Connection, Percent, BatteryLevel, StationLastPercent, IsCharging
+    $devices | Format-Table Name, Kind, Connection, Percent, BatteryLevel, BatteryLevelSource, StationLastPercent, IsCharging
     Write-Output "Smoke test passed ($($devices.Count) devices)."
 }
 finally {

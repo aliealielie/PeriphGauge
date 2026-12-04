@@ -9,6 +9,7 @@ internal sealed record BatteryDevice(string Id, string Name, string Kind, string
     bool? IsCharging = null, DateTimeOffset? LastKnownAt = null)
 {
     internal int? BatteryLevel { get; init; }
+    internal bool FromStation4 { get; init; }
     internal int? StationLastPercent { get; init; }
     internal bool IsChargingOnly => Kind == "controller" && IsCharging == true && Percent is null;
 }
@@ -49,7 +50,7 @@ public static class BatteryHistorySmoke
         var fixture = new Fixture();
         var unknown = new BatteryDevice("pad", "Flydigi VADER3", "controller", "USB 手柄接口", null);
         var receiver = unknown with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器" };
-        var three = receiver with { Percent = 60, BatteryLevel = 3 };
+        var three = receiver with { Percent = 60, BatteryLevel = 3, FromStation4 = true };
         var one = receiver with { Percent = 20, BatteryLevel = 1 };
         var charging = receiver with { IsCharging = true };
         var previous = three with { LastKnownAt = fixture.Now };

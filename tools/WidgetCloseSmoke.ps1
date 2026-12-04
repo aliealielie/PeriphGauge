@@ -232,19 +232,20 @@ try {
             if ($chargingOnly) {
                 $controller[0] = New-Reading 'pad' '飞智 黑武士 3 Pro' 'controller' '2.4G 接收器' $null -IsCharging $true
             }
+            $deviceType.GetProperty('FromStation4', $members).SetValue($controller[0], $true)
             $type.GetMethod('SetDevices', $members).Invoke($widget, (, $controller))
             $trayType.GetMethod('Update', $members).Invoke($tray, (, $controller))
             $tooltip = $trayType.GetField('notifyIcon', $members).GetValue($tray).Text
             $iconText = $trayType.GetField('displayedText', $members).GetValue($tray)
             $expected = if ($chargingOnly) { '—' } else { '3/5' }
-            $label = if ($chargingOnly) { '充电中' } else { '电量 3/5 格' }
+            $label = if ($chargingOnly) { '充电中 · 空间站 4 上报' } else { '电量 3/5 格 · 空间站 4 上报' }
             $panel = $mainRow.Invoke($null, [object[]]@($controller[0]))
             foreach ($row in $panel, $widget.FindName('DeviceItems').ItemsSource[0], $widget.FindName('CompactItems').ItemsSource[0]) {
                 if ($row.Battery -ne $expected -or $row.BatteryLabel -ne $label) {
                     throw "Controller reading differed between views: expected $expected and $label."
                 }
             }
-            if ($iconText -ne $expected -or $tooltip.Contains('%') -or
+            if ($iconText -ne $expected -or $tooltip.Contains('%') -or !$tooltip.Contains('空间站 4 上报') -or
                 ($chargingOnly -and ([regex]::Matches($tooltip, '充电中').Count -ne 1 -or $tooltip.Contains('最低'))) -or
                 (!$chargingOnly -and !$tooltip.Contains('最低 3/5'))) {
                 throw "Tray did not distinguish controller levels from charging: $tooltip"

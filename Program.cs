@@ -34,6 +34,8 @@ internal static class Program
                     device.Connection,
                     Percent = device.BatteryLevel.HasValue ? null : device.Percent,
                     device.BatteryLevel,
+                    BatteryLevelSource = device.FromStation4 ? "FlydigiSpaceStation4"
+                        : device.BatteryLevel.HasValue || device.IsChargingOnly ? "HID" : null,
                     device.IsCharging,
                     device.StationLastPercent,
                     device.StationUnavailableReason
