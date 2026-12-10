@@ -295,7 +295,7 @@ internal static class BatteryReader
 
     private static async Task<DeviceReading[]> ReadUsbDevicesAsync(string[] instanceIds)
     {
-        var devices = new List<DeviceReading>();
+        var tasks = new List<Task<DeviceReading?>>();
         foreach (string id in instanceIds)
         {
             if (!StartsWith(id, @"USB\VID_") || Contains(id, "&MI_") || !Locate(id, out uint node))
@@ -307,9 +307,7 @@ internal static class BatteryReader
                 HasPhysicalUsbPath(ReadText(node, LocationPaths, 4096)))
             {
                 var controller = new BatteryDevice(id, name, "controller", "USB 手柄接口", null);
-                var reading = await ReadFlydigiDInputAsync(controller).ConfigureAwait(false);
-                if (reading is not null)
-                    devices.Add(new DeviceReading(reading, () => ReadFlydigiDInputAsync(controller)));
+                tasks.Add(ReadFlydigiDInputReadingAsync(controller));
                 continue;
             }
             bool isMchoseMouse = StartsWith(id, @"USB\VID_2023&PID_F013\");
@@ -325,8 +323,8 @@ internal static class BatteryReader
                     name = ReadText(node, DeviceDescription);
                 var controller = new BatteryDevice(id, name.Length == 0 ? "Xbox 兼容手柄" : name,
                     "controller", is24GHz ? "2.4G 接收器" : "USB 手柄接口", ReadBatteryLevel(node));
-                devices.Add(new DeviceReading(controller, () => Task.FromResult(Locate(id, out uint current)
-                    ? controller with { Percent = ReadBatteryLevel(current) } : null)));
+                tasks.Add(Task.FromResult<DeviceReading?>(new DeviceReading(controller, () => Task.FromResult(Locate(id, out uint current)
+                    ? controller with { Percent = ReadBatteryLevel(current) } : null))));
                 continue;
             }
             bool isWireless = is24GHz
@@ -335,18 +333,11 @@ internal static class BatteryReader
             if (!isWireless || (!isMchoseMouse && !HasHidInterface(id, node, instanceIds)))
                 continue;
 
-            var (level, model, isCharging) = await ReceiverBattery.ReadAsync(id).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(model))
-                name = model;
-            else if (isMchoseMouse)
-                name = "MCHOSE A5";
-            else if (Contains(name, "2.4G Wireless Receiver"))
-                name = "2.4G 无线接收器";
-
-            var device = new BatteryDevice(id, name, isMchoseMouse ? "mouse" : DeviceKind(name, ReadText(node, Category)),
-                is24GHz ? "2.4G 接收器" : "USB 无线接收器", level, isCharging);
-            devices.Add(new DeviceReading(device, () => RecheckReceiverAsync(device)));
+            string category = ReadText(node, Category);
+            tasks.Add(ReadReceiverDeviceAsync(id, name, isMchoseMouse, is24GHz, category));
         }
+
+        var devices = (await Task.WhenAll(tasks).ConfigureAwait(false)).OfType<DeviceReading>().ToList();
         // The vendor report has no Windows instance ID. Only match a single physical controller.
         if (devices.Where(row => row.Device.Kind == "controller").ToArray() is [var candidate] &&
             StartsWith(candidate.Device.Id, @"USB\VID_045E&PID_028E\") &&
@@ -360,6 +351,28 @@ internal static class BatteryReader
                 devices[devices.IndexOf(candidate)] = new DeviceReading(refreshed, () => ReadFlydigiControllerAsync(original));
         }
         return devices.ToArray();
+    }
+
+    private static async Task<DeviceReading?> ReadFlydigiDInputReadingAsync(BatteryDevice controller)
+    {
+        var reading = await ReadFlydigiDInputAsync(controller).ConfigureAwait(false);
+        return reading is null ? null : new DeviceReading(reading, () => ReadFlydigiDInputAsync(controller));
+    }
+
+    private static async Task<DeviceReading?> ReadReceiverDeviceAsync(string id, string name,
+        bool isMchoseMouse, bool is24GHz, string category)
+    {
+        var (level, model, isCharging) = await ReceiverBattery.ReadAsync(id).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(model))
+            name = model;
+        else if (isMchoseMouse)
+            name = "MCHOSE A5";
+        else if (Contains(name, "2.4G Wireless Receiver"))
+            name = "2.4G 无线接收器";
+
+        var device = new BatteryDevice(id, name, isMchoseMouse ? "mouse" : DeviceKind(name, category),
+            is24GHz ? "2.4G 接收器" : "USB 无线接收器", level, isCharging);
+        return new DeviceReading(device, () => RecheckReceiverAsync(device));
     }
 
     private static async Task<BatteryDevice?> ReadFlydigiDInputAsync(BatteryDevice original)
@@ -393,6 +406,8 @@ internal static class BatteryReader
         var (code, station4Reason) = await FlydigiStation4.ReadBatteryCodeAsync().ConfigureAwait(false);
         if (code.HasValue)
             return Locate(original.Id, out _) ? WithFlydigiBatteryCode(original, code.Value, fromStation4: true) : null;
+        if (ShouldSkipStation3(station4Reason))
+            return Locate(original.Id, out _) ? current with { StationUnavailableReason = station4Reason } : null;
         var (reported, reason) = await FlydigiStation3.ReadLastPercentAsync().ConfigureAwait(false);
         if (!Locate(original.Id, out _))
             return null;
@@ -400,6 +415,9 @@ internal static class BatteryReader
             ? current with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器", StationLastPercent = reported }
             : current with { StationUnavailableReason = station4Reason ?? reason };
     }
+
+    private static bool ShouldSkipStation3(string? station4Reason) =>
+        station4Reason is "空间站 4 通道忙" or "空间站 4 暂无电量";
 
     private static bool HasPhysicalUsbPath(string paths) =>
         paths.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(path =>

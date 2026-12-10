@@ -1,4 +1,4 @@
-#requires -Version 7.6
+﻿#requires -Version 7.6
 param(
     [string] $AssemblyPath = (Join-Path $PSScriptRoot '../bin/Release/net10.0-windows10.0.19041.0/PeriphGauge.dll')
 )
@@ -167,6 +167,10 @@ try {
     Assert-RefreshOnOpen 'Unknown reading' 1
     Set-TestReading 45
     Assert-RefreshOnOpen 'Current reading' 0
+    $chargingController = [Array]::CreateInstance($deviceType, 1)
+    $chargingController[0] = [Activator]::CreateInstance($deviceType, [object[]]@('pad', '飞智 黑武士 3 Pro', 'controller', '2.4G 接收器', $null, $true, $null))
+    $type.GetMethod('SetDevices', $members).Invoke($widget, (, $chargingController))
+    Assert-RefreshOnOpen 'Charging-only controller' 0
     $type.GetMethod('SetError', $members).Invoke($widget, $null)
     Assert-RefreshOnOpen 'Scan failed' 1
     $emptyRows = [Array]::CreateInstance($deviceType, 0)
@@ -268,6 +272,53 @@ try {
     $mouseRow = $widget.FindName('CompactItems').ItemsSource[1]
     if ($mouseRow.Battery -ne '56%' -or $mouseRow.Connection -ne '2.4 GHz 接收器') {
         throw 'Switching back did not replace the Bluetooth mouse with its current receiver reading.'
+    }
+
+    # A low-battery current device (<= 20%) must take priority over high-battery keyboard/mouse slots.
+    $lowMix = [Array]::CreateInstance($deviceType, 3)
+    $lowMix[0] = New-Reading 'k-hi' '主力键盘' 'keyboard' '2.4G 接收器' 96
+    $lowMix[1] = New-Reading 'm-hi' '主力鼠标' 'mouse' '2.4G 接收器' 78
+    $lowMix[2] = New-Reading 'pad-lo' '飞智 黑武士 3 Pro' 'controller' '2.4G 接收器' 20
+    $deviceType.GetProperty('BatteryLevel', $members).SetValue($lowMix[2], 1)
+    $type.GetMethod('SetDevices', $members).Invoke($widget, (, $lowMix))
+    $lowCompact = $widget.FindName('CompactItems').ItemsSource
+    if ($lowCompact.Count -ne 2 -or $lowCompact[0].Kind -ne 'controller' -or $lowCompact[0].Battery -ne '1/5' -or
+        $lowCompact[1].Kind -ne 'keyboard') {
+        throw 'Compact island did not prioritize a low-battery device.'
+    }
+
+    # Verify DeviceChangeMonitor debounces rapid WM_DEVICECHANGE bursts and ignores unrelated wParams.
+    $monitorType = $assembly.GetType('WirelessBattery.DeviceChangeMonitor', $true)
+    $monitorCtor = $monitorType.GetConstructors([Reflection.BindingFlags]'Instance, NonPublic')[0]
+    $monitorState = @{ Calls = 0 }
+    $monitor = $monitorCtor.Invoke(@($app.Dispatcher, [Action]({ $monitorState.Calls++ }.GetNewClosure()), [TimeSpan]::FromMilliseconds(80)))
+    try {
+        $monitorHwnd = [IntPtr]$monitorType.GetProperty('Handle', $members).GetValue($monitor)
+        function Pump-Dispatcher([int] $ms) {
+            $frame = [System.Windows.Threading.DispatcherFrame]::new()
+            $dt = [System.Windows.Threading.DispatcherTimer]::new([System.Windows.Threading.DispatcherPriority]::Background, $app.Dispatcher)
+            $dt.Interval = [TimeSpan]::FromMilliseconds($ms)
+            $dt.Add_Tick({ $dt.Stop(); $frame.Continue = $false }.GetNewClosure())
+            $dt.Start()
+            [System.Windows.Threading.Dispatcher]::PushFrame($frame)
+        }
+        foreach ($evt in 0x0007, 0x8000, 0x8004, 0x0018) {
+            $res = [intptr]::Zero
+            [void][WidgetCloseSmokeNative]::SendMessageTimeout($monitorHwnd, 0x0219, [intptr]$evt, 0, 2, 1000, [ref]$res)
+        }
+        Pump-Dispatcher 220
+        if ($monitorState.Calls -ne 1) {
+            throw "DeviceChangeMonitor did not debounce WM_DEVICECHANGE burst (calls=$($monitorState.Calls))."
+        }
+        $res = [intptr]::Zero
+        [void][WidgetCloseSmokeNative]::SendMessageTimeout($monitorHwnd, 0x0219, [intptr]0x0018, 0, 2, 1000, [ref]$res)
+        Pump-Dispatcher 140
+        if ($monitorState.Calls -ne 1) {
+            throw "DeviceChangeMonitor fired on unrelated WM_DEVICECHANGE wParam (calls=$($monitorState.Calls))."
+        }
+    }
+    finally {
+        $monitor.Dispose()
     }
 
     Send-WidgetMessage 0x0112 0xF060       # WM_SYSCOMMAND / SC_CLOSE

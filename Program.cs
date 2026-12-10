@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using DrawingPoint = System.Drawing.Point;
@@ -269,6 +270,7 @@ internal static class Program
         }
         SystemEvents.SessionSwitch += SessionChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
+        using var deviceMonitor = new DeviceChangeMonitor(app.Dispatcher, () => _ = RefreshAsync());
         var openListener = ThreadPool.RegisterWaitForSingleObject(openRequest, (_, _) =>
             app.Dispatcher.InvokeAsync(() => { RestoreWidget(); window.OpenNear(); }), null, Timeout.Infinite, false);
         app.Startup += (_, _) =>
@@ -301,5 +303,67 @@ internal static class Program
                 MessageBox.Show($"{failure}。\n{error.Message}", Name, MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
+    }
+}
+
+internal sealed class DeviceChangeMonitor : IDisposable
+{
+    private const int WmDeviceChange = 0x0219;
+    private const int DbtDevNodesChanged = 0x0007;
+    private const int DbtDeviceArrival = 0x8000;
+    private const int DbtDeviceRemoveComplete = 0x8004;
+
+    private readonly HwndSource source;
+    private readonly DispatcherTimer debounceTimer;
+    private readonly Action onChange;
+    private bool disposed;
+
+    internal IntPtr Handle => source.Handle;
+
+    internal DeviceChangeMonitor(Dispatcher dispatcher, Action onChange, TimeSpan? debounce = null)
+    {
+        this.onChange = onChange;
+        debounceTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+        {
+            Interval = debounce ?? TimeSpan.FromMilliseconds(1500)
+        };
+        debounceTimer.Tick += OnDebounceTick;
+        // Top-level hidden window is required because Windows broadcasts WM_DEVICECHANGE only to top-level windows.
+        source = new HwndSource(new HwndSourceParameters("PeriphGaugeDeviceMonitor")
+        {
+            Width = 0,
+            Height = 0,
+            WindowStyle = 0
+        });
+        source.AddHook(HandleMessage);
+    }
+
+    private void OnDebounceTick(object? sender, EventArgs e)
+    {
+        debounceTimer.Stop();
+        if (!disposed)
+            onChange();
+    }
+
+    private IntPtr HandleMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (!disposed && message == WmDeviceChange &&
+            (int)(wParam.ToInt64() & 0xFFFF) is DbtDevNodesChanged or DbtDeviceArrival or DbtDeviceRemoveComplete)
+        {
+            debounceTimer.Stop();
+            debounceTimer.Start();
+        }
+        return IntPtr.Zero;
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+        disposed = true;
+        debounceTimer.Stop();
+        debounceTimer.Tick -= OnDebounceTick;
+        source.RemoveHook(HandleMessage);
+        source.Dispose();
     }
 }

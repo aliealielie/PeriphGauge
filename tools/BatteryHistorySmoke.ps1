@@ -1,4 +1,4 @@
-#requires -Version 7.6
+﻿#requires -Version 7.6
 $ErrorActionPreference = 'Stop'
 $history = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../BatteryHistory.cs') -Raw
 
@@ -51,16 +51,35 @@ public static class BatteryHistorySmoke
         var unknown = new BatteryDevice("pad", "Flydigi VADER3", "controller", "USB 手柄接口", null);
         var receiver = unknown with { Name = "飞智 黑武士 3 Pro", Connection = "2.4G 接收器" };
         var three = receiver with { Percent = 60, BatteryLevel = 3, FromStation4 = true };
+        var two = receiver with { Percent = 40, BatteryLevel = 2, FromStation4 = true };
+        var four = receiver with { Percent = 80, BatteryLevel = 4, FromStation4 = true };
         var one = receiver with { Percent = 20, BatteryLevel = 1 };
         var charging = receiver with { IsCharging = true };
         var previous = three with { LastKnownAt = fixture.Now };
         await fixture.Refresh([three]);
         if ((await fixture.Refresh([unknown])).Single() != previous)
             throw new InvalidOperationException("History lost the confirmed controller level or its receiver identity.");
+        // Single-step changes on 5-level controllers (3/5 -> 2/5 -> 1/5) must confirm without recheck.
+        if ((await fixture.Refresh([two])).Single() != two || fixture.Updates.Count != 1)
+            throw new InvalidOperationException("A 1-step controller drop triggered an unnecessary recheck.");
+        if ((await fixture.Refresh([one])).Single() != one || fixture.Updates.Single().Alerts.Single().BatteryLevel != 1)
+            throw new InvalidOperationException("A 1-step controller drop to 1/5 missed confirmation or low-battery alert.");
+        // Multi-step jumps (>= 2 levels) still require confirmation.
+        await fixture.Refresh([two]);
+        await fixture.Refresh([three]);
         var result = await fixture.Refresh([one], [one]);
         if (fixture.Updates.First().Devices.Single() != previous || result.Single() != one ||
             fixture.Updates.Last().Alerts.Single().BatteryLevel != 1)
             throw new InvalidOperationException("Pending, confirmed or low readings lost their controller level.");
+        await fixture.Refresh([two]);
+        await fixture.Refresh([three]);
+        await fixture.Refresh([four]);
+        var rejected = await fixture.Refresh([one], [two]);
+        if (rejected.Single() != (four with { LastKnownAt = fixture.Now }) || fixture.Updates.Any(u => u.Alerts.Count > 0))
+            throw new InvalidOperationException("An unconfirmed multi-step controller jump leaked a low reading or alert.");
+        await fixture.Refresh([three]);
+        await fixture.Refresh([two]);
+        await fixture.Refresh([one]);
         if ((await fixture.Refresh([three], [charging])).Single() != charging)
             throw new InvalidOperationException("A charging status must replace a pending level.");
         if ((await fixture.Refresh([unknown])).Single() != unknown)

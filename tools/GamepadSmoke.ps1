@@ -1,4 +1,4 @@
-#requires -Version 7.6
+﻿#requires -Version 7.6
 param(
     [string] $AssemblyPath = (Join-Path $PSScriptRoot '../bin/Release/net10.0-windows10.0.19041.0/PeriphGauge.dll')
 )
@@ -57,4 +57,15 @@ foreach ($offset in 0, 3, 9, 10, 13, 15) {
     $frame[$offset] = $frame[$offset] -bxor 1
 }
 if ($null -ne $parser.Invoke($null, (, [byte[]]$frame[0..14]))) { throw 'Truncated report was accepted.' }
+
+$skipStation3 = $reader.GetMethod('ShouldSkipStation3', $static)
+if ($skipStation3.Invoke($null, @($null)) -or $skipStation3.Invoke($null, @('空间站 4 后台未启动'))) {
+    throw 'Station 3 fallback was skipped when Station 4 was unavailable.'
+}
+foreach ($activeReason in '空间站 4 通道忙', '空间站 4 暂无电量') {
+    if (!$skipStation3.Invoke($null, @($activeReason))) {
+        throw "Station 3 fallback was not skipped for active Station 4 reason: $activeReason"
+    }
+}
+
 'Gamepad topology, dual-mode identification and Flydigi DInput battery checks passed.'

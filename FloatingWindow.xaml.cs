@@ -44,16 +44,20 @@ public partial class FloatingWindow : Window
     internal void SetDevices(IReadOnlyList<BatteryDevice> devices)
     {
         var rows = devices.Select((device, index) => ToRow(device, index > 0)).ToArray();
-        needsRefreshOnOpen = devices.Any(device => !device.IsCurrent);
+        needsRefreshOnOpen = devices.Any(device => !device.IsCurrent && !device.IsChargingOnly);
         DeviceCount.Text = $"{rows.Length} 台";
         DeviceItems.ItemsSource = rows;
-        var ranked = devices.OrderByDescending(device => device.IsCurrent)
+        bool IsLowCurrent(BatteryDevice device) => device.IsCurrent && device.Percent <= BatteryRingVisual.LowThreshold;
+        var ranked = devices.OrderByDescending(IsLowCurrent)
+            .ThenByDescending(device => device.IsCurrent)
             .ThenByDescending(device => device.Connection == "蓝牙" && device.LastKnownAt is null)
             .ThenByDescending(device => device.IsHistorical)
+            .ThenBy(device => device.DisplayPercent ?? 101)
             .ToArray();
+        var lowCurrent = ranked.Where(IsLowCurrent);
         var firstOfEachKind = ranked.DistinctBy(device => device.Kind)
             .OrderBy(device => device.Kind switch { "keyboard" => 0, "mouse" => 1, _ => 2 });
-        CompactItems.ItemsSource = firstOfEachKind.Concat(ranked)
+        CompactItems.ItemsSource = lowCurrent.Concat(firstOfEachKind).Concat(ranked)
             .DistinctBy(device => device.Id, StringComparer.OrdinalIgnoreCase)
             .Take(2)
             .Select(device => ToRow(device, false))

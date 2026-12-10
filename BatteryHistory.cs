@@ -49,7 +49,7 @@ internal sealed class BatteryHistory
         {
             int? percent = ValidPercent(device);
             if (percent is int candidate && latest.TryGetValue(device.Id, out var previous) &&
-                Math.Abs(previous.Percent - candidate) >= JumpThreshold)
+                IsJump(previous.Device, device, previous.Percent, candidate))
             {
                 jumps.Add(device.Id);
                 percent = null;
@@ -91,7 +91,7 @@ internal sealed class BatteryHistory
             if (reread?.IsChargingOnly == true)
                 updated.Add(Record(reread, null, finishedAt, confirmedLow));
             else if (reread is not null && ValidPercent(reread) is int confirmed && device.Percent is int candidate &&
-                (Math.Abs(confirmed - latest[device.Id].Percent) < JumpThreshold || Math.Abs(confirmed - candidate) <= ConfirmationTolerance))
+                IsConfirmed(latest[device.Id].Device, device, reread, latest[device.Id].Percent, candidate, confirmed))
                 updated.Add(Record(reread, confirmed, finishedAt, confirmedLow));
             else
                 updated.Add(Record(device, null, finishedAt, confirmedLow));
@@ -137,6 +137,19 @@ internal sealed class BatteryHistory
         latest.Remove(device.Id);
         return device with { Percent = null, BatteryLevel = null, IsCharging = null, LastKnownAt = null };
     }
+
+    private static bool IsJump(BatteryDevice previous, BatteryDevice current, int previousPercent, int candidatePercent) =>
+        previous.BatteryLevel is int oldLevel && current.BatteryLevel is int newLevel
+            ? Math.Abs(oldLevel - newLevel) >= 2
+            : Math.Abs(previousPercent - candidatePercent) >= JumpThreshold;
+
+    private static bool IsConfirmed(BatteryDevice previous, BatteryDevice candidate, BatteryDevice reread,
+        int previousPercent, int candidatePercent, int rereadPercent) =>
+        previous.BatteryLevel is int oldLevel && candidate.BatteryLevel is int candLevel &&
+        reread.BatteryLevel is int rereadLevel
+            ? Math.Abs(rereadLevel - oldLevel) < 2 || rereadLevel == candLevel
+            : Math.Abs(rereadPercent - previousPercent) < JumpThreshold ||
+              Math.Abs(rereadPercent - candidatePercent) <= ConfirmationTolerance;
 
     private static int? ValidPercent(BatteryDevice device) => device.Percent is >= 0 and <= 100 ? device.Percent : null;
 
